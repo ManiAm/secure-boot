@@ -837,9 +837,12 @@ flowchart LR
     style D1 fill:#c62828,color:#fff
 ```
 
-- **Kernel module signing** — The kernel can require that all loadable modules carry a valid signature. With `CONFIG_MODULE_SIG_FORCE` enabled, unsigned or improperly signed modules are rejected at load time.
-- **dm-verity** — Protects read-only filesystems (such as the root partition) by verifying every disk block against a Merkle hash tree. If a single byte on the filesystem has been modified, the read fails. Used extensively on Android, Chrome OS, and container/IoT deployments.
-- **IMA (Integrity Measurement Architecture)** — A kernel subsystem that can measure files at runtime (recording hashes into TPM PCR 10 for attestation) and optionally **appraise** them (rejecting execution of files that do not match a known-good hash or signature).
+- **Kernel module signing** — ensures only trusted modules can be loaded into the kernel.
+- **Kernel Lockdown** — blocks operations that could modify the running kernel (e.g., direct memory access, loading unsigned code).
+- **dm-verity** — verifies every block read from a read-only filesystem against a hash tree.
+- **IMA / EVM** — verifies individual files and their metadata at runtime before allowing access.
+
+> **Deep dive:** For comprehensive coverage of all runtime integrity mechanisms — kernel module signing, Lockdown, kexec signing, IMA, EVM, and filesystem integrity — see [Linux Runtime Integrity](https://github.com/ManiAm/linux-runtime-integrity).
 
 ### Measured Boot and Attestation
 
