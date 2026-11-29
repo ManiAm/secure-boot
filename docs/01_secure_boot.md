@@ -648,33 +648,148 @@ This is partially addressed within the Secure Boot ecosystem:
 
 ## Beyond Secure Boot
 
+
 ### Hardware Root of Trust
 
-Secure Boot's [software root of trust](#software-root-of-trust) can be undermined if the firmware itself is compromised. A hardware root of trust solves this by moving the starting point of the trust chain into the CPU silicon — something an attacker cannot modify:
+#### Why It Is Needed
 
-- **Intel Boot Guard** — A hash of the firmware signing key is burned into one-time-programmable (OTP) fuses on the CPU during manufacturing. These fuses are permanent and cannot be changed. When the machine powers on, the CPU's Authenticated Code Module (ACM) verifies the first firmware code (the Initial Boot Block) against this fused key hash — before any UEFI code runs. If the firmware has been tampered with, the CPU refuses to execute it. Once the verified firmware starts, it initializes UEFI Secure Boot, which continues the chain from the DXE phase onward.
+Secure Boot's [software root of trust](#software-root-of-trust) can be undermined if the firmware itself is compromised. If an attacker replaces the firmware on the SPI flash chip, they control the code that *enforces* Secure Boot — the entire chain of trust collapses. A hardware root of trust solves this by moving the starting point of the trust chain into the hardware silicon — something an attacker cannot modify through software.
 
-- **AMD Platform Secure Boot (PSB)** — AMD's equivalent. The AMD Security Processor (a dedicated ARM core on the CPU die) verifies the first firmware stage against keys fused into the chip.
+#### The Core Idea — Fuses and Verification
 
-With a hardware root of trust, the full chain becomes:
+The platform contains a small amount of **one-time-programmable (OTP) fuse memory** — physical circuits that can be permanently set once during manufacturing and can never be changed or erased. During manufacturing, the platform vendor burns the hash of their firmware signing public key into these fuses.
+
+At power-on, an immutable verification agent in the hardware checks the firmware on the SPI flash against the fused key hash. If the signature does not match, the platform refuses to boot.
+
+> **Why a hash instead of the full key?** OTP fuse space is only a few hundred bits. A SHA-256 hash fits in 256 bits; an RSA-3072 key needs 3072. The hash uniquely identifies the key at a fraction of the size.
+
+#### The Standard — NIST SP 800-193
+
+The core principle is formalized in [NIST SP 800-193 (Platform Firmware Resiliency Guidelines)](https://csrc.nist.gov/publications/detail/sp/800-193/final):
+
+> *A Root of Trust must be designed to always behave in the expected manner, because its misbehavior cannot be detected. All Roots of Trust and Chains of Trust shall either be immutable or protected using mechanisms which ensure they remain in a state of integrity.*
+
+This concept is **not** part of the UEFI specification — it is implemented independently by hardware vendors. The two operate at different layers:
+
+| | Hardware Root of Trust | UEFI Secure Boot |
+|---|---|---|
+| **What it verifies** | The firmware image itself (BIOS/UEFI code) | EFI applications and drivers loaded by the firmware |
+| **Trust anchor** | Public key hash in OTP fuses (permanent) | PK → KEK → db/dbx in NVRAM (updateable) |
+| **When it runs** | At CPU reset, before any software | After the firmware is running (DXE phase) |
+| **Defined by** | CPU vendor (hardware-specific) | UEFI specification (standardized) |
+
+The hardware root of trust verifies the firmware that *runs* Secure Boot. UEFI Secure Boot then verifies everything the firmware loads afterward.
+
+#### Platform Implementations
+
+Each major CPU architecture has its own implementation, but they all follow the same pattern: an immutable verification agent checks the firmware against a key anchored in permanent hardware storage.
+
+| Platform | Mechanism | Verification Agent | Key Storage |
+|---|---|---|---|
+| **Intel** | **Boot Guard** | Authenticated Code Module (ACM) — signed microcode loaded by the CPU at reset | Hash stored in Field Programmable Fuses (FPF) in the Platform Controller Hub (PCH) |
+| **AMD** | **Platform Secure Boot (PSB)** | Platform Security Processor (PSP) — a dedicated ARM Cortex-A5 core on the CPU die, with its own immutable Boot ROM | Hash stored in OTP fuses on the PSP |
+| **ARM** | **Trusted Board Boot (TBBR)** | Boot ROM (BL1) — immutable code in on-chip ROM, executed at reset | Root of Trust Public Key (ROTPK) hash stored in OTP fuses or trusted root-key storage registers |
+
+All three mechanisms are **irreversible** once the fuses are programmed. The platform vendor commits to a specific root key at manufacturing time. If the corresponding private key (and all backup keys) are lost, no future firmware can be signed for that platform — there is no software recovery path.
+
+> **Note:** Google's Titan chip, Apple's Secure Enclave boot chain, and Microsoft's Pluton processor follow the same principle. The pattern is universal: anchor trust in something immutable inside the hardware.
+
+#### How It Works — Generic Flow
+
+Regardless of platform, the verification follows the same logical steps:
+
+**What is stored where:**
 
 ```
-Power On
-   │
-   ▼
-CPU Reset
-   │
-   ▼
-CPU fuses (hardware, immutable)
-   │
-   ▼
-Firmware verification (Boot Guard / PSB)
-   │
-   ▼
-UEFI Secure Boot (PK → KEK → db/dbx)
+Hardware fuses (permanent, ~256 bits):
+    └── Hash of the vendor's root public key
+
+SPI flash chip (replaceable, updatable):
+    ├── Firmware code (BIOS/UEFI)
+    ├── Root public key (or certificate)
+    └── Signature(s) over the firmware code
 ```
 
-Each layer verifies the next, and the chain starts from something an attacker cannot modify — the CPU silicon itself.
+The fuses hold only a tiny hash. The full public key, the signatures, and the firmware itself all live on the SPI flash chip. The hardware verification agent uses the fused hash to verify that the public key on flash is genuine, and then uses that public key to verify the firmware.
+
+```
+Power on
+    │
+    ▼
+Immutable verification agent runs (in hardware / ROM)
+    │
+    ├── 1. Read the public key from the flash image
+    │      Compute its hash
+    │      Compare against the hash in OTP fuses
+    │      └── MISMATCH → halt (someone swapped the key)
+    │
+    ├── 2. Use the now-trusted public key to verify
+    │      the signature over the firmware code
+    │      └── INVALID signature → halt (firmware tampered)
+    │
+    └── 3. All checks pass → execute the firmware
+                              │
+                              ▼
+                         UEFI Secure Boot takes over
+                         (PK → KEK → db/dbx)
+```
+
+#### Intel Boot Guard — Detailed Flow
+
+Intel Boot Guard is the most widely documented implementation. It uses a two-level key hierarchy to allow key rotation without changing the permanent fuses.
+
+**What is on the SPI flash:**
+
+| Structure | Contents | Signed by |
+|---|---|---|
+| **Key Manifest (KM)** | The full root public key, plus the hash of the BPM signing key | The root key (whose hash is in the FPF fuses) |
+| **Boot Policy Manifest (BPM)** | Hashes of the firmware code (Initial Boot Block), enforcement policy, Security Version Number | The BPM signing key (referenced in the KM) |
+| **Initial Boot Block (IBB)** | The actual firmware code (SEC + PEI phases) | — (verified by its hash in the BPM) |
+
+**Verification at power-on:**
+
+```
+CPU reset
+    │
+    ▼
+Step 1: CPU loads the Authenticated Code Module (ACM)
+        The ACM is Intel-signed microcode — the CPU verifies
+        it using an Intel key built into the silicon.
+                       │
+                       ▼
+Step 2: ACM reads the Key Manifest (KM) from SPI flash
+        → extracts the root public key
+        → computes its hash
+        → compares against the hash in the FPF fuses (BP.KEY register)
+        │
+        ├── MISMATCH → shutdown
+        └── MATCH    → this root public key is trusted
+                       │
+                       ▼
+Step 3: ACM verifies the Key Manifest's RSA signature
+        using the trusted root public key
+        → confirms the KM has not been tampered with
+        → also checks the KM's Security Version Number (KMSVN)
+           against the fused minimum (anti-rollback)
+                       │
+                       ▼
+Step 4: ACM extracts the BPM signing key hash from the KM
+        → reads the Boot Policy Manifest (BPM) from SPI flash
+        → verifies the BPM's signature using the BPM signing key
+        → confirms the firmware hashes are authentic
+                       │
+                       ▼
+Step 5: ACM computes the actual hash of the Initial Boot Block
+        (IBB) on the SPI flash
+        → compares against the hashes listed in the BPM
+        │
+        ├── MISMATCH → shutdown (firmware has been tampered with)
+        └── MATCH    → release the IBB for execution
+                       (SEC phase begins → PEI → DXE → Secure Boot)
+```
+
+> **Why a two-level key hierarchy?** The hash in the FPF fuses is permanent. If the daily firmware signing key is compromised, you need to rotate it without touching the fuses. The solution: the fused hash identifies a **root key** that is kept offline and used rarely. The root key signs the **Key Manifest**, which delegates trust to a secondary **BPM signing key**. The BPM signing key signs each firmware build. If the BPM signing key is compromised, the vendor rotates it by re-signing the Key Manifest with the root key — without changing the fuses.
+
 
 ### Runtime Protection
 
