@@ -429,38 +429,7 @@ Here is when each phase happens and where Secure Boot fits in:
 
 Once BDS verifies and launches the EFI boot target, UEFI Secure Boot's verification role is complete. This is the yellow "OS Boot Chain" zone in the diagram. From here, the boot target and kernel are responsible for continuing the chain of trust on their own.
 
-The diagram shows four paths from BDS to a running kernel. Each path achieves the same goal — getting from verified firmware to a running kernel — but with different components, trust models, and trade-offs.
-
-| Path  | Components                         | Who verifies the kernel?        | Requires shim? | Initramfs verified? |
-|-------|------------------------------------|---------------------------------|---|---|
-| **A** | shim → GRUB → kernel               | GRUB (using distribution's key) | Yes | No (separate file) |
-| **B** | GRUB → kernel                      | GRUB (using owner's key)        | No | No (separate file) |
-| **C** | kernel (EFI-stub)                  | Firmware (via db)               | No | No (separate file or none) |
-| **D** | UKI (kernel + initramfs + cmdline) | Firmware (via db)               | No | **Yes** (bundled in signed UKI) |
-
-#### Path A — Common Distribution Path (shim → GRUB → kernel)
-
-This is the path used by most Linux distributions, including Ubuntu, Fedora, and SUSE. The firmware loads **shim** — a small, special-purpose bootloader signed by Microsoft. shim then loads **GRUB** (signed by the distribution), and GRUB loads the **Linux kernel**. Each step verifies the next using cryptographic signatures before handing over control.
-
-> For a deeper look at how shim works, its trust model, and the Machine Owner Key (MOK) mechanism, see [The shim Bootloader](#the-shim-bootloader).
-
-#### Path B — Custom Secure Boot Keys (GRUB direct)
-
-On systems where the owner has replaced or supplemented the default Secure Boot keys with their own, the firmware can verify **GRUB directly** — no shim needed. GRUB then loads and verifies the kernel.
-
-This path is common in security-conscious environments (such as Gentoo-based systems or enterprise appliances) where the machine owner controls the entire key hierarchy. GRUB can verify the kernel using either the firmware's Authenticode mechanism or its own independent GPG-based signature verification.
-
-#### Path C — Direct EFI-Stub Kernel
-
-A Linux kernel built with EFI stub support (`CONFIG_EFI_STUB=y`) is a valid EFI application on its own. It can be placed directly on the EFI System Partition and registered as a UEFI boot entry. The firmware loads and verifies it directly — no bootloader of any kind is involved.
-
-This is the most minimal boot path: just firmware and kernel, with no intermediate components. The fewer components in the chain, the smaller the attack surface.
-
-#### Path D — Unified Kernel Image (UKI)
-
-A Unified Kernel Image (UKI) bundles the kernel, initramfs (initial RAM filesystem), kernel command line, and other boot components into a single signed EFI binary. When placed on the EFI System Partition, the firmware loads and verifies it directly — just like Path C, but with everything packaged together.
-
-The UKI path offers the strongest verification coverage of all four paths: a single Authenticode signature protects every boot component, leaving no unverified gaps. In contrast, paths A and B leave the initramfs as a separate, unverified file.
+The diagram shows four paths from BDS to a running kernel. Each path achieves the same goal — getting from verified firmware to a running kernel — but with different components, trust models, and trade-offs. Our focus here is **Path A** (shim → GRUB → kernel), as it is the boot chain used by almost all major Linux distributions.
 
 > **Note:** Once the kernel starts — regardless of which path was taken — UEFI Secure Boot is no longer involved. The kernel enforces its own security from that point forward: module signing, Lockdown, IMA, EVM, and more. See [Linux Runtime Integrity](https://github.com/ManiAm/linux-runtime-integrity) for the full chain.
 
@@ -661,16 +630,13 @@ This is partially addressed within the Secure Boot ecosystem:
 - **SBAT (Secure Boot Advanced Targeting)** — Blocks entire classes of vulnerable binaries using a generation number instead of individual hashes, without consuming dbx space (see [SBAT — Secure Boot Advanced Targeting](#sbat--secure-boot-advanced-targeting) above for details).
 
 
-## Beyond Secure Boot
+## Hardware Root of Trust
 
-
-### Hardware Root of Trust
-
-#### Why It Is Needed
+### Why It Is Needed
 
 Secure Boot's [software root of trust](#software-root-of-trust) can be undermined if the firmware itself is compromised. If an attacker replaces the firmware on the SPI flash chip, they control the code that *enforces* Secure Boot — the entire chain of trust collapses. A hardware root of trust solves this by moving the starting point of the trust chain into the hardware silicon — something an attacker cannot modify through software.
 
-#### The Core Idea — Fuses and Verification
+### The Core Idea — Fuses and Verification
 
 The platform contains a small amount of **one-time-programmable (OTP) fuse memory** — physical circuits that can be permanently set once during manufacturing and can never be changed or erased. During manufacturing, the platform vendor burns the hash of their firmware signing public key into these fuses.
 
@@ -678,7 +644,7 @@ At power-on, an immutable verification agent in the hardware checks the firmware
 
 > **Why a hash instead of the full key?** OTP fuse space is only a few hundred bits. A SHA-256 hash fits in 256 bits; an RSA-3072 key needs 3072. The hash uniquely identifies the key at a fraction of the size.
 
-#### The Standard — NIST SP 800-193
+### The Standard — NIST SP 800-193
 
 The core principle is formalized in [NIST SP 800-193 (Platform Firmware Resiliency Guidelines)](https://csrc.nist.gov/publications/detail/sp/800-193/final):
 
@@ -695,7 +661,7 @@ This concept is **not** part of the UEFI specification — it is implemented ind
 
 The hardware root of trust verifies the firmware that *runs* Secure Boot. UEFI Secure Boot then verifies everything the firmware loads afterward.
 
-#### Platform Implementations
+### Platform Implementations
 
 Each major CPU architecture has its own implementation, but they all follow the same pattern: an immutable verification agent checks the firmware against a key anchored in permanent hardware storage.
 
@@ -709,7 +675,7 @@ All three mechanisms are **irreversible** once the fuses are programmed. The pla
 
 > **Note:** Google's Titan chip, Apple's Secure Enclave boot chain, and Microsoft's Pluton processor follow the same principle. The pattern is universal: anchor trust in something immutable inside the hardware.
 
-#### How It Works — Generic Flow
+### How It Works — Generic Flow
 
 Regardless of platform, the verification follows the same logical steps:
 
@@ -749,7 +715,7 @@ Immutable verification agent runs (in hardware / ROM)
                          (PK → KEK → db/dbx)
 ```
 
-#### Intel Boot Guard — Detailed Flow
+### Intel Boot Guard — Detailed Flow
 
 Intel Boot Guard is the most widely documented implementation. It uses a two-level key hierarchy to allow key rotation without changing the permanent fuses.
 
@@ -806,60 +772,7 @@ Step 5: ACM computes the actual hash of the Initial Boot Block
 > **Why a two-level key hierarchy?** The hash in the FPF fuses is permanent. If the daily firmware signing key is compromised, you need to rotate it without touching the fuses. The solution: the fused hash identifies a **root key** that is kept offline and used rarely. The root key signs the **Key Manifest**, which delegates trust to a secondary **BPM signing key**. The BPM signing key signs each firmware build. If the BPM signing key is compromised, the vendor rotates it by re-signing the Key Manifest with the root key — without changing the fuses.
 
 
-### Runtime Protection
-
-As described in [After BDS: The Bootloader Handoff](#after-bds-the-bootloader-handoff), Secure Boot's job ends once the firmware launches the EFI boot target. It does not verify OS binaries, kernel modules, or anything that runs afterward. Both Windows and Linux extend the trust chain into runtime:
-
-**On Windows:**
-
-```mermaid
-flowchart LR
-    A["bootmgfw.efi<br>(Boot Manager)"] -->|validates| B["winload.efi<br>(OS Loader)"]
-    B -->|validates| C["ntoskrnl.exe<br>+ HAL<br>+ boot-start drivers"]
-    C -->|loads first| D["ELAM<br>(classifies drivers)"]
-    D -->|runtime enforcement| E["ci.dll<br>(Code Integrity)"]
-
-    style A fill:#4a90d9,color:#fff
-    style B fill:#4a90d9,color:#fff
-    style C fill:#2e7d32,color:#fff
-    style D fill:#f9a825,color:#000
-    style E fill:#e65100,color:#fff
-```
-
-- **bootmgfw.efi** (verified by firmware via Secure Boot) validates **winload.efi**
-- **winload.efi** validates **ntoskrnl.exe** (the kernel), the Hardware Abstraction Layer, and all boot-start drivers using its own built-in code-integrity verifier (`bootlib`)
-- **Early Launch Anti-Malware (ELAM)** loads before any third-party boot driver and classifies each one as known-good, known-bad, or unknown — blocking known-bad drivers
-- Once the kernel is running, **Code Integrity (`ci.dll`)** enforces signature requirements on every kernel-mode driver loaded at runtime
-
-**On Linux:**
-
-```mermaid
-flowchart LR
-    A["Linux Kernel"] -->|loads modules| B["Module Signing<br>(CONFIG_MODULE_SIG_FORCE)"]
-    A -->|mounts filesystem| C["dm-verity<br>(Merkle hash tree)"]
-    A -->|file access| D["IMA<br>(measure + appraise)"]
-
-    B -->|unsigned?| B1["❌ Rejected"]
-    C -->|tampered block?| C1["❌ I/O error"]
-    D -->|hash mismatch?| D1["❌ Denied"]
-
-    style A fill:#2e7d32,color:#fff
-    style B fill:#4a90d9,color:#fff
-    style C fill:#4a90d9,color:#fff
-    style D fill:#4a90d9,color:#fff
-    style B1 fill:#c62828,color:#fff
-    style C1 fill:#c62828,color:#fff
-    style D1 fill:#c62828,color:#fff
-```
-
-- **Kernel module signing** — ensures only trusted modules can be loaded into the kernel.
-- **Kernel Lockdown** — blocks operations that could modify the running kernel (e.g., direct memory access, loading unsigned code).
-- **dm-verity** — verifies every block read from a read-only filesystem against a hash tree.
-- **IMA / EVM** — verifies individual files and their metadata at runtime before allowing access.
-
-> **Deep dive:** For comprehensive coverage of all runtime integrity mechanisms — kernel module signing, Lockdown, kexec signing, IMA, EVM, and filesystem integrity — see [Linux Runtime Integrity](https://github.com/ManiAm/linux-runtime-integrity).
-
-### Measured Boot and Attestation
+## Measured Boot and Attestation
 
 Secure Boot makes a binary decision at boot time: allow or reject. But it keeps no record. After the OS is running, there is no way to prove what booted or whether Secure Boot was even enabled. Secure Boot is a **gatekeeper**, but it is not a **witness**.
 
