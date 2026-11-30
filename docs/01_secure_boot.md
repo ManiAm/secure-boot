@@ -427,27 +427,24 @@ Here is when each phase happens and where Secure Boot fits in:
 
 ### After BDS: The Bootloader Handoff
 
-Once BDS verifies and launches the EFI boot target, UEFI Secure Boot's job is done. This is the yellow "OS Boot Chain" zone in the diagram. From here, the boot target and kernel are responsible for continuing the verification chain on their own.
+Once BDS verifies and launches the EFI boot target, UEFI Secure Boot's job is done. This is the yellow "OS Boot Chain" zone in the diagram. From here, the boot target and kernel are responsible for continuing the verification chain on their own. On most Linux distributions, the handoff follows this path:
 
-The diagram shows three boxes in this zone, matching the three steps of the handoff:
+```
+Firmware (BDS) verifies and launches shimx64.efi
+    │
+    ▼
+shim verifies and launches grubx64.efi
+    │
+    ▼
+GRUB verifies and launches the kernel
+    │
+    ▼
+Kernel starts — UEFI Secure Boot is no longer involved
+```
 
-| Step | Diagram Box | What Happens |
-|------|------------|-------------|
-| 1 | **EFI Boot Target** | The firmware-authorized EFI image starts running. This could be shim, GRUB, systemd-boot, an EFI-stub kernel, a vendor loader, or a Unified Kernel Image (UKI). |
-| 2 | **Additional Boot Stages** (optional) | If the boot target is not the kernel itself, it loads and verifies the next component according to its own policy. For example, shim verifies GRUB, then GRUB verifies the kernel. |
-| 3 | **Kernel / Operating System** | The kernel starts and enforces its own security (module signatures, lockdown mode, etc.). |
+Each step verifies the next component's signature before executing it. Once the kernel is running, it enforces its own security mechanisms — module signatures, Lockdown, IMA, and others.
 
-Notice the direct path arrow on the right side of the diagram: if the EFI boot target is already the kernel (EFI-stub or UKI), step 2 is skipped entirely — the firmware verifies the kernel directly, and no intermediate bootloader is needed.
-
-Here are some common examples of what the EFI boot target can be:
-
-| Platform | EFI Boot Target | What happens next |
-|----------|----------------|------------------|
-| **Linux with shim** (most PCs) | `shimx64.efi` — signed by Microsoft | shim → GRUB → kernel (details in [The shim Bootloader](#the-shim-bootloader)) |
-| **Linux without shim** (custom keys) | `grubx64.efi` or another bootloader — signed by the owner's key in db | Bootloader verifies the kernel directly |
-| **Linux EFI-stub / UKI** | The kernel itself — compiled as an EFI executable and signed | Firmware verifies the kernel directly; no bootloader needed |
-| **Windows** | `bootmgfw.efi` — signed by Microsoft | Windows Boot Manager continues its own verified chain |
-| **Embedded device** | Vendor's bootloader or kernel — signed by the vendor's key in db | Vendor controls the entire chain |
+> **What happens after the kernel starts?** See [Linux Runtime Integrity](https://github.com/ManiAm/linux-runtime-integrity) for the full chain: kernel module signing, Lockdown LSM, kexec signing, IMA, EVM, and filesystem integrity.
 
 
 ## The shim Bootloader
