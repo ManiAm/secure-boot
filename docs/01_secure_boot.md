@@ -402,7 +402,7 @@ Here is the complete boot flow on a typical Linux system with Secure Boot enable
 
 When you press the power button, the firmware does not immediately start checking signatures. It goes through several initialization phases first. Secure Boot only kicks in once the firmware is ready to load external code (drivers, bootloaders).
 
-<img src="../pics/uefi-boot.png" alt="UEFI boot phases and Secure Boot" width="600">
+<img src="../pics/uefi-boot-new.png" alt="UEFI boot phases and Secure Boot" width="650">
 
 The diagram shows three distinct zones:
 
@@ -427,24 +427,42 @@ Here is when each phase happens and where Secure Boot fits in:
 
 ### After BDS: The Bootloader Handoff
 
-Once BDS verifies and launches the EFI boot target, UEFI Secure Boot's job is done. This is the yellow "OS Boot Chain" zone in the diagram. From here, the boot target and kernel are responsible for continuing the verification chain on their own. On most Linux distributions, the handoff follows this path:
+Once BDS verifies and launches the EFI boot target, UEFI Secure Boot's verification role is complete. This is the yellow "OS Boot Chain" zone in the diagram. From here, the boot target and kernel are responsible for continuing the chain of trust on their own.
 
-```
-Firmware (BDS) verifies and launches shimx64.efi
-    │
-    ▼
-shim verifies and launches grubx64.efi
-    │
-    ▼
-GRUB verifies and launches the kernel
-    │
-    ▼
-Kernel starts — UEFI Secure Boot is no longer involved
-```
+The diagram shows four paths from BDS to a running kernel. Each path achieves the same goal — getting from verified firmware to a running kernel — but with different components, trust models, and trade-offs.
 
-Each step verifies the next component's signature before executing it. Once the kernel is running, it enforces its own security mechanisms — module signatures, Lockdown, IMA, and others.
+| Path  | Components                         | Who verifies the kernel?        | Requires shim? | Initramfs verified? |
+|-------|------------------------------------|---------------------------------|---|---|
+| **A** | shim → GRUB → kernel               | GRUB (using distribution's key) | Yes | No (separate file) |
+| **B** | GRUB → kernel                      | GRUB (using owner's key)        | No | No (separate file) |
+| **C** | kernel (EFI-stub)                  | Firmware (via db)               | No | No (separate file or none) |
+| **D** | UKI (kernel + initramfs + cmdline) | Firmware (via db)               | No | **Yes** (bundled in signed UKI) |
 
-> **What happens after the kernel starts?** See [Linux Runtime Integrity](https://github.com/ManiAm/linux-runtime-integrity) for the full chain: kernel module signing, Lockdown LSM, kexec signing, IMA, EVM, and filesystem integrity.
+#### Path A — Common Distribution Path (shim → GRUB → kernel)
+
+This is the path used by most Linux distributions, including Ubuntu, Fedora, and SUSE. The firmware loads **shim** — a small, special-purpose bootloader signed by Microsoft. shim then loads **GRUB** (signed by the distribution), and GRUB loads the **Linux kernel**. Each step verifies the next using cryptographic signatures before handing over control.
+
+> For a deeper look at how shim works, its trust model, and the Machine Owner Key (MOK) mechanism, see [The shim Bootloader](#the-shim-bootloader).
+
+#### Path B — Custom Secure Boot Keys (GRUB direct)
+
+On systems where the owner has replaced or supplemented the default Secure Boot keys with their own, the firmware can verify **GRUB directly** — no shim needed. GRUB then loads and verifies the kernel.
+
+This path is common in security-conscious environments (such as Gentoo-based systems or enterprise appliances) where the machine owner controls the entire key hierarchy. GRUB can verify the kernel using either the firmware's Authenticode mechanism or its own independent GPG-based signature verification.
+
+#### Path C — Direct EFI-Stub Kernel
+
+A Linux kernel built with EFI stub support (`CONFIG_EFI_STUB=y`) is a valid EFI application on its own. It can be placed directly on the EFI System Partition and registered as a UEFI boot entry. The firmware loads and verifies it directly — no bootloader of any kind is involved.
+
+This is the most minimal boot path: just firmware and kernel, with no intermediate components. The fewer components in the chain, the smaller the attack surface.
+
+#### Path D — Unified Kernel Image (UKI)
+
+A Unified Kernel Image (UKI) bundles the kernel, initramfs (initial RAM filesystem), kernel command line, and other boot components into a single signed EFI binary. When placed on the EFI System Partition, the firmware loads and verifies it directly — just like Path C, but with everything packaged together.
+
+The UKI path offers the strongest verification coverage of all four paths: a single Authenticode signature protects every boot component, leaving no unverified gaps. In contrast, paths A and B leave the initramfs as a separate, unverified file.
+
+> **Note:** Once the kernel starts — regardless of which path was taken — UEFI Secure Boot is no longer involved. The kernel enforces its own security from that point forward: module signing, Lockdown, IMA, EVM, and more. See [Linux Runtime Integrity](https://github.com/ManiAm/linux-runtime-integrity) for the full chain.
 
 
 ## The shim Bootloader
