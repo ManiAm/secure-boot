@@ -431,8 +431,6 @@ Once BDS verifies and launches the EFI boot target, we enter the yellow "OS Boot
 
 The diagram shows three paths from BDS to a running kernel. Each path achieves the same goal — getting from verified firmware to a running kernel — but with different components, trust models, and trade-offs. Our focus here is **Path A** (shim → GRUB → kernel), as it is the boot chain used by almost all major Linux distributions.
 
-> **Note:** Once the kernel starts — regardless of which path was taken — UEFI Secure Boot is no longer involved. The kernel enforces its own security from that point forward: module signing, Lockdown, IMA, EVM, and more. See [Linux Runtime Integrity](https://github.com/ManiAm/linux-runtime-integrity) for the full chain.
-
 
 ## The shim Bootloader
 
@@ -771,6 +769,59 @@ Step 5: ACM computes the actual hash of the Initial Boot Block
 
 > **Why a two-level key hierarchy?** The hash in the FPF fuses is permanent. If the daily firmware signing key is compromised, you need to rotate it without touching the fuses. The solution: the fused hash identifies a **root key** that is kept offline and used rarely. The root key signs the **Key Manifest**, which delegates trust to a secondary **BPM signing key**. The BPM signing key signs each firmware build. If the BPM signing key is compromised, the vendor rotates it by re-signing the Key Manifest with the root key — without changing the fuses.
 
+
+## Runtime Protection
+
+Secure Boot ensures the kernel is verified before it runs. Once the kernel starts, Secure Boot's job is done — it does not verify anything that runs afterward. Both Windows and Linux extend the trust chain into runtime on their own:
+
+**On Windows:**
+
+```mermaid
+flowchart LR
+    A["bootmgfw.efi<br>(Boot Manager)"] -->|validates| B["winload.efi<br>(OS Loader)"]
+    B -->|validates| C["ntoskrnl.exe<br>+ HAL<br>+ boot-start drivers"]
+    C -->|loads first| D["ELAM<br>(classifies drivers)"]
+    D -->|runtime enforcement| E["ci.dll<br>(Code Integrity)"]
+
+    style A fill:#4a90d9,color:#fff
+    style B fill:#4a90d9,color:#fff
+    style C fill:#2e7d32,color:#fff
+    style D fill:#f9a825,color:#000
+    style E fill:#e65100,color:#fff
+```
+
+- **bootmgfw.efi** (verified by firmware via Secure Boot) validates **winload.efi**
+- **winload.efi** validates **ntoskrnl.exe** (the kernel), the Hardware Abstraction Layer, and all boot-start drivers using its own built-in code-integrity verifier (`bootlib`)
+- **Early Launch Anti-Malware (ELAM)** loads before any third-party boot driver and classifies each one as known-good, known-bad, or unknown — blocking known-bad drivers
+- Once the kernel is running, **Code Integrity (`ci.dll`)** enforces signature requirements on every kernel-mode driver loaded at runtime
+
+**On Linux:**
+
+```mermaid
+flowchart LR
+    A["Linux Kernel"] -->|loads modules| B["Module Signing<br>(CONFIG_MODULE_SIG_FORCE)"]
+    A -->|mounts filesystem| C["dm-verity<br>(Merkle hash tree)"]
+    A -->|file access| D["IMA<br>(measure + appraise)"]
+
+    B -->|unsigned?| B1["❌ Rejected"]
+    C -->|tampered block?| C1["❌ I/O error"]
+    D -->|hash mismatch?| D1["❌ Denied"]
+
+    style A fill:#2e7d32,color:#fff
+    style B fill:#4a90d9,color:#fff
+    style C fill:#4a90d9,color:#fff
+    style D fill:#4a90d9,color:#fff
+    style B1 fill:#c62828,color:#fff
+    style C1 fill:#c62828,color:#fff
+    style D1 fill:#c62828,color:#fff
+```
+
+- **Kernel module signing** — ensures only trusted modules can be loaded into the kernel.
+- **Kernel Lockdown** — blocks operations that could modify the running kernel (e.g., direct memory access, loading unsigned code).
+- **dm-verity** — verifies every block read from a read-only filesystem against a hash tree.
+- **IMA / EVM** — verifies individual files and their metadata at runtime before allowing access.
+
+> **Deep dive:** For comprehensive coverage of all runtime integrity mechanisms — kernel module signing, Lockdown, kexec signing, IMA, EVM, and filesystem integrity — see [Linux Runtime Integrity](https://github.com/ManiAm/linux-runtime-integrity).
 
 ## Measured Boot and Attestation
 
