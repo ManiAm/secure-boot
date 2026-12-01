@@ -16,10 +16,10 @@ Secure Boot experiments involve clearing platform keys, enrolling custom certifi
 
 ## What You Need
 
-| Component | Package | Purpose |
-|-----------|---------|---------|
-| QEMU | `qemu-system-x86` | Machine emulator and virtualizer |
-| OVMF | `ovmf` | UEFI firmware for the VM |
+| Component   | Package           | Purpose |
+|-------------|-------------------|---------|
+| QEMU        | `qemu-system-x86` | Machine emulator and virtualizer |
+| OVMF        | `ovmf`            | UEFI firmware for the VM |
 | A Linux ISO | [Debian netinst](https://www.debian.org/distrib/netinst) (minimal, ~600 MB) | Guest OS to install |
 
 ## Step 1: Install Packages

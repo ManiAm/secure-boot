@@ -18,11 +18,11 @@ Authenticode computes a cryptographic hash of the PE image according to the PE/C
 
 There is no single answer to "who verifies the kernel." It depends on which boot path the system uses — these paths are introduced in the [Secure Boot guide](01_secure_boot.md#after-bds-the-bootloader-handoff). The table below summarizes the signing format and trust anchors for each:
 
-| Path  | Components           | Who Verifies the Kernel                   | Signature Format | Trust Anchors | Initramfs Covered? |
-|-------|----------------------|-------------------------------------------|---|---|---|
-| **A** | firmware → shim → GRUB → kernel | shim (GRUB delegates to shim)             | PE Authenticode | UEFI **db**, shim's embedded cert, **MOK** | No (separate file) |
+| Path  | Components                      | Who Verifies the Kernel                   | Signature Format                    | Trust Anchors                              | Initramfs Covered? |
+|-------|---------------------------------|-------------------------------------------|-------------------------------------|--------------------------------------------|--------------------|
+| **A** | firmware → shim → GRUB → kernel | shim (GRUB delegates to shim)             | PE Authenticode                     | UEFI **db**, shim's embedded cert, **MOK** | No (separate file) |
 | **B** | firmware → GRUB → kernel        | GRUB (GPG) and/or firmware (Authenticode) | GPG detached and/or PE Authenticode | GPG key embedded in GRUB; UEFI **db** if Secure Boot is active | Possible (with GRUB GPG config) |
-| **C** | firmware → EFI stub kernel      | UEFI firmware                             | PE Authenticode | UEFI **db** | No (separate file or none) |
+| **C** | firmware → EFI stub kernel      | firmware                                  | PE Authenticode                     | UEFI **db**                                | No (separate file or none) |
 
 ### Path A: Common Distribution Path (firmware → shim → GRUB → kernel)
 
@@ -84,28 +84,33 @@ Because there is no shim in this path, the firmware must already trust the kerne
 
 This is the most minimal boot path: just firmware and kernel, nothing else. The fewer components in the chain, the smaller the attack surface.
 
-## How Distributions Sign Their Kernels
+## How the Kernel Gets Signed
 
-Most major Linux distributions — including Ubuntu, Debian, Fedora, RHEL, and SUSE — use **Path A** (shim → GRUB → kernel). The reason is practical: most PCs ship with only Microsoft's certificates in the firmware's **db**. Distributions cannot get every PC vendor to add their own keys, so they rely on shim — which Microsoft signs — to bridge into their own trust chain. Some distributions take different approaches: Arch Linux supports owner-managed Secure Boot configurations (Path B or C), and Ubuntu Core uses a UKI-based architecture.
+The Linux kernel build system (`make`, `make install`) does **not** sign `vmlinuz` for you. Unlike kernel modules — which the build system signs automatically via `scripts/sign-file` — the kernel image must be signed as a separate step after the build, using a tool like `sbsign` or `pesign`. The tool takes the finished kernel binary, computes an Authenticode hash, signs it with a private key, and embeds the signature directly inside the PE binary. The result is a self-contained signed kernel — no separate signature file is needed.
 
-Each distribution has its own signing infrastructure. The kernel is signed as part of the distribution's build and release process, long before it reaches your machine. For distributions using Path A, the chain of trust follows the same pattern:
+But signing alone is not enough. The component that checks the signature at boot must also **trust** the certificate you signed with. How this trust is set up depends on who is doing the signing.
 
-**Microsoft signs shim → shim trusts the distribution's certificate → the distribution signs the kernel with that certificate.**
+### Distribution Kernels
 
-| Distribution | Signing Key | Common Signing Tool | Notes |
-|---|---|---|---|
-| **Ubuntu / Canonical** | Canonical's UEFI signing key (embedded in shim) | `sbsign` | Kernel is signed with Authenticode |
-| **Fedora / RHEL** | Red Hat's Secure Boot key (embedded in shim) | `pesign` | Uses an NSS certificate database; supports hardware tokens |
-| **SUSE / openSUSE** | SUSE's Secure Boot key (embedded in shim) | `pesign` | Signs kernel and also the GRUB binary |
-| **Arch Linux** | Not signed by default | `sbsign`, `sbctl` | Arch provides tools but not pre-signed images; users must manage their own keys (Path B or C) |
+Distributions handle both steps for you. Most distributions use **Path A** (firmware → shim → GRUB → kernel), and the process works like this:
 
-## Signing Your Own Kernel
+1. **Signing:** During the distribution's build and release process, the kernel is signed with the distribution's private key.
 
-On distributions using shim-based Secure Boot (Path A), distribution kernels are already signed — shim verifies them automatically using the distribution's embedded certificate. But if you compile a **custom kernel from source**, it has no signature. You need to sign it yourself and enroll your signing certificate so that the boot chain will accept it.
+2. **Trust:** The distribution [embeds its own signing certificate inside shim](01_secure_boot.md#what-is-inside-shim) at build time. When shim loads the kernel, it checks the signature against this embedded certificate.
 
-For Path A, this means enrolling the certificate in the **MOK** database using `mokutil`. For Paths B and C (no shim), the certificate or image hash must be enrolled directly in the firmware's **db**. The signing process itself is the same in all paths: generate a signing key pair and sign the kernel with `sbsign` or `pesign`.
+When you install a kernel update from your distribution's repositories, it arrives already signed — and shim already trusts it through the embedded certificate. You do not need to do anything.
 
-> **Important:** The signing certificate must be suitable for EFI image signing. Some distributions (notably Ubuntu) generate MOK certificates with a restrictive Extended Key Usage OID (`1.3.6.1.4.1.2312.16.1.2`) that limits them to **kernel module signing only**. Such a certificate — including one automatically generated by DKMS (Dynamic Kernel Module Support) — cannot be used to authorize a custom kernel image through shim. When generating your own signing key, ensure it does not carry this module-signing-only restriction.
+### Custom Kernels
+
+If you compile a kernel from source, it has no distribution signature. You need to handle both steps yourself:
+
+1. **Signing:** Use `sbsign` or `pesign` to sign the kernel with **your own** private key.
+
+2. **Trust:** Enroll your public certificate so the verifier accepts it. Where you enroll it depends on the boot path:
+
+   - **Path A** (shim verifies the kernel) — Enroll your certificate in the **MOK** database using `mokutil`. At the next reboot, MokManager will prompt you to confirm. Once enrolled, shim will trust your certificate alongside the distribution's embedded one.
+
+   - **Paths B and C** (firmware verifies the kernel directly) — There is no shim, so MOK does not exist. Enroll your certificate directly in the firmware's **db** through the UEFI firmware setup or using `efi-updatevar`.
 
 > For the step-by-step walkthrough, see [Lab: Signing Your Own Linux Kernel](05_lab_kernel_signing.md).
 
