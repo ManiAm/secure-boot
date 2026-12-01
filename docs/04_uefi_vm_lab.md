@@ -174,7 +174,7 @@ Navigate to **Device Manager → Secure Boot Configuration**:
 
 This confirms the VM has Secure Boot capability but is not yet enforcing it. The firmware is waiting for you to enroll keys.
 
-> **Why is there no "Install default keys" option?** Unlike a physical motherboard (see [Secure Boot in Practice](02_secure_boot_in_practice.md)), the OVMF `secboot` firmware does not ship with embedded default keys. It was built with Secure Boot *capability* (the verification logic) but without any vendor certificates to install. To get pre-enrolled Microsoft keys in a VM, use the `.ms.fd` firmware and NVRAM variants described in [Step 1](#step-1-install-packages). This lab intentionally starts with empty databases so you can enroll your own keys manually.
+> **Why is there no "Install default keys" option?** Unlike a physical motherboard (see [Secure Boot in Practice](03_secure_boot_in_practice.md)), the OVMF `secboot` firmware does not ship with embedded default keys. It was built with Secure Boot *capability* (the verification logic) but without any vendor certificates to install. To get pre-enrolled Microsoft keys in a VM, use the `.ms.fd` firmware and NVRAM variants described in [Step 1](#step-1-install-packages). This lab intentionally starts with empty databases so you can enroll your own keys manually.
 
 > **What if you do not see the Secure Boot option?** You may have used `OVMF_CODE_4M.fd` instead of `OVMF_CODE_4M.secboot.fd`. The non-secboot variant does not include Secure Boot support. Switch to the `secboot` firmware file and restart the VM.
 
@@ -371,7 +371,7 @@ The output shows the original Microsoft signatures plus your `Lab Signing Key` a
 
 ## Step 12: Reboot and Verify
 
-OVMF automatically enables Secure Boot enforcement when a PK is enrolled — no manual step is needed. This is a platform policy choice by the OVMF firmware. Some physical boards require you to enable Secure Boot separately (as shown in [Secure Boot in Practice](02_secure_boot_in_practice.md)); OVMF does not.
+OVMF automatically enables Secure Boot enforcement when a PK is enrolled — no manual step is needed. This is a platform policy choice by the OVMF firmware. Some physical boards require you to enable Secure Boot separately (as shown in [Secure Boot in Practice](03_secure_boot_in_practice.md)); OVMF does not.
 
 > **Note:** `mokutil --sb-state` still showed "disabled" in the previous step because it reflects the boot session that was running at the time. The firmware reads the updated NVRAM on the **next** boot.
 
@@ -444,4 +444,4 @@ Re-enable Secure Boot in the firmware setup (if you disabled it to recover), and
 
 ---
 
-[← Previous: Secure Boot in Practice](02_secure_boot_in_practice.md)
+[← Previous: Secure Boot in Practice](03_secure_boot_in_practice.md)

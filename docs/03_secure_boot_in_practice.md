@@ -177,4 +177,4 @@ A switch vendor enrolls their own PK, KEK, and db during manufacturing. The db c
 
 ---
 
-[← Previous: UEFI Secure Boot](01_secure_boot.md) | [Next: UEFI VM Lab →](03_uefi_vm_lab.md)
+[← Previous: Kernel Image Verification](02_kernel_verify.md) | [Next: UEFI VM Lab →](04_uefi_vm_lab.md)

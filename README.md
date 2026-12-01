@@ -7,10 +7,11 @@ A hands-on guide to UEFI Secure Boot — the firmware-level security feature tha
 | # | Topic | Description |
 |----|-------|-------------|
 | 01 | [UEFI Secure Boot](docs/01_secure_boot.md) | Key hierarchy, trust databases, image signing, verification flow, shim, revocation, and beyond |
+| 02 | [Kernel Image Verification](docs/02_kernel_verify.md) | How the kernel is verified in each boot path, distribution signing, GRUB GPG verification, the initramfs gap, and UKIs |
 
 ## Hands-On
 
 | # | Topic | Description |
 |----|-------|-------------|
-| 02 | [Secure Boot in Practice](docs/02_secure_boot_in_practice.md) | Enable Secure Boot with factory keys and custom key ownership on real hardware |
-| 03 | [UEFI VM Lab](docs/03_uefi_vm_lab.md) | Build a UEFI test VM with QEMU and OVMF for safe Secure Boot experiments |
+| 03 | [Secure Boot in Practice](docs/03_secure_boot_in_practice.md) | Enable Secure Boot with factory keys and custom key ownership on real hardware |
+| 04 | [UEFI VM Lab](docs/04_uefi_vm_lab.md) | Build a UEFI test VM with QEMU and OVMF for safe Secure Boot experiments |
