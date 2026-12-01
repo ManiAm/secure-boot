@@ -444,4 +444,4 @@ Re-enable Secure Boot in the firmware setup (if you disabled it to recover), and
 
 ---
 
-[← Previous: Secure Boot in Practice](03_secure_boot_in_practice.md)
+[← Previous: Secure Boot in Practice](03_secure_boot_in_practice.md) · [Next: Lab — Signing Your Own Kernel →](05_lab_kernel_signing.md)

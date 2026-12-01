@@ -15,3 +15,4 @@ A hands-on guide to UEFI Secure Boot — the firmware-level security feature tha
 |----|-------|-------------|
 | 03 | [Secure Boot in Practice](docs/03_secure_boot_in_practice.md) | Enable Secure Boot with factory keys and custom key ownership on real hardware |
 | 04 | [UEFI VM Lab](docs/04_uefi_vm_lab.md) | Build a UEFI test VM with QEMU and OVMF for safe Secure Boot experiments |
+| 05 | [Lab: Signing Your Own Kernel](docs/05_lab_kernel_signing.md) | Generate a signing key, sign a custom kernel, and enroll the certificate in MOK |
