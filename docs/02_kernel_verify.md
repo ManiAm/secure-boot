@@ -86,7 +86,9 @@ This is the most minimal boot path: just firmware and kernel, nothing else. The 
 
 ## How the Kernel Gets Signed
 
-The Linux kernel build system (`make`, `make install`) does **not** sign `vmlinuz` for you. Unlike kernel modules — which the build system signs automatically via `scripts/sign-file` — the kernel image must be signed as a separate step after the build, using a tool like `sbsign` or `pesign`. The tool takes the finished kernel binary, computes an Authenticode hash, signs it with a private key, and embeds the signature directly inside the PE binary. The result is a self-contained signed kernel — no separate signature file is needed.
+The Linux kernel build system (`make`, `make install`) does **not** sign `vmlinuz` for you. Kernel image signing is a separate step performed after the build, using a tool like `sbsign` or `pesign`. The tool takes the finished kernel binary, computes an Authenticode hash, signs it with a private key, and embeds the signature directly inside the PE binary. The result is a self-contained signed kernel — no separate signature file is needed.
+
+> Kernel **modules** are different — the build system signs them automatically via `scripts/sign-file`. Kernel **image** signing is entirely external to the build system.
 
 But signing alone is not enough. The component that checks the signature at boot must also **trust** the certificate you signed with. How this trust is set up depends on who is doing the signing.
 
@@ -189,7 +191,7 @@ In a traditional `shim → GRUB → kernel` boot, the kernel image is signed, bu
 - **Capture disk encryption passwords** — replace decryption utilities (e.g., `askpass` helpers) to intercept passphrases in the clear
 - **Alter system configuration** — modify boot scripts, udev rules, or modprobe settings that shape the real root filesystem setup
 
-Note that kernel module signature verification is *not* vulnerable here — it is enforced by the kernel itself and applies equally to modules loaded from the initramfs and from the root filesystem. A malicious initramfs cannot load unsigned kernel modules when signature enforcement is active. The danger is in the userspace code the initramfs executes, not in module loading.
+> Note that kernel module signature verification is *not* vulnerable here — it is enforced by the kernel itself and applies equally to modules loaded from the initramfs and from the root filesystem. A malicious initramfs cannot load unsigned kernel modules when signature enforcement is active. The danger is in the userspace code the initramfs executes, not in module loading.
 
 This is a well-known gap. The mainline Linux kernel does not provide built-in signature verification for externally supplied initramfs archives. [RFC patches](https://lkml.indiana.edu/hypermail/linux/kernel/2410.1/12397.html) proposing native initramfs signature verification using the existing `sign-file` infrastructure were submitted in October 2024, but have not been merged. In conventional boot configurations, initramfs authentication must therefore be established through another mechanism — such as bootloader-level verification or inclusion within a signed UKI.
 
