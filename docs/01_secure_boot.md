@@ -427,7 +427,7 @@ Here is when each phase happens and where Secure Boot fits in:
 
 ### After BDS: The Bootloader Handoff
 
-Once BDS verifies and launches the EFI boot target, UEFI Secure Boot's verification role is complete. This is the yellow "OS Boot Chain" zone in the diagram. From here, the boot target and kernel are responsible for continuing the chain of trust on their own.
+Once BDS verifies and launches the EFI boot target, we enter the yellow "OS Boot Chain" zone in the diagram. The kernel is verified before it runs — but *who* performs that verification depends on the boot path. In some paths, the firmware verifies the kernel directly via `LoadImage()`; in others, an intermediate bootloader (shim) handles the verification using its own keys.
 
 The diagram shows three paths from BDS to a running kernel. Each path achieves the same goal — getting from verified firmware to a running kernel — but with different components, trust models, and trade-offs. Our focus here is **Path A** (shim → GRUB → kernel), as it is the boot chain used by almost all major Linux distributions.
 
